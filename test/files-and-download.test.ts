@@ -17,7 +17,8 @@ let dir: string;
 let server: http.Server;
 let base: string;
 
-// A local server standing in for the vendors' sites.
+// A local server standing in for the public consultation environments
+// (raadpleegomgevingen) of local governments.
 beforeAll(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'attachments-test-'));
   server = http.createServer((req, res) => {

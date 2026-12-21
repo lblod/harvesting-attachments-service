@@ -77,9 +77,10 @@ export function isPrivateAddress(address: string): boolean {
 }
 
 /* Refuses URLs that point inside the stack or the private network, such as
-   http://virtuoso:8890: the URLs come from vendor pages. Hosts without a dot
-   (docker service names) and hosts resolving to a private address are
-   refused.
+   http://virtuoso:8890: the URLs come from the public consultation
+   environments (raadpleegomgevingen) of local governments, which this service
+   does not control. Hosts without a dot (docker service names) and hosts
+   resolving to a private address are refused.
    param:
    - url: the URL to check
    - options.allowPrivateHosts: only for development, skip the host checks
