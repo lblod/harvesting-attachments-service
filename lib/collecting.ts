@@ -1,6 +1,9 @@
 /* C1, attachments-collecting: finds the attachments in the public graph that
-   were not processed yet, downloads them, stores each as a file (mu-file
-   model) and hands the PDFs to pdf-content. */
+   were not processed yet (or that a run started by hand names), downloads
+   them, stores each as a file (mu-file model) and hands the PDFs to
+   pdf-content. An attachment whose file is still on the share is not
+   downloaded again. */
+import fs from 'fs/promises';
 import path from 'path';
 import { ask, select, update } from './sparql';
 import {
@@ -8,6 +11,7 @@ import {
   deleteFileQuery,
   otherBusyJobQuery,
   requestedDocumentsQuery,
+  storedFileQuery,
 } from './queries';
 import { download, DownloadError } from './download';
 import type { DownloadResult } from './download';
@@ -17,11 +21,12 @@ import {
   linkOrCopy,
   newLogicalFile,
   pathToShareUri,
+  shareUriToPath,
 } from './files';
 import { appendResultsContainer, appendTaskError } from './task';
 import type { Task } from './task';
 import { isHttpUrl, ns, uuidOf } from './rdf';
-import type { NamedNode, Quad } from './rdf';
+import type { Literal, NamedNode, Quad } from './rdf';
 import { BASES } from './constants';
 import {
   ALLOW_PRIVATE_HOSTS,
@@ -54,6 +59,45 @@ async function replaceCanonicalFile(
 ): Promise<void> {
   await update(deleteFileQuery({ graph: TARGET_GRAPH, logicalUri }));
   await update(insertDataQuery(TARGET_GRAPH, quads));
+}
+
+/* The file collecting stored for an attachment before, when it is still on
+   the share: harvesting it again then needs no download.
+   param:
+   - logicalUri: the canonical file of the attachment
+   returns:
+   - the file as download would return it, or undefined when there is none
+*/
+export async function storedFile(
+  logicalUri: string,
+): Promise<DownloadResult | undefined> {
+  const [row] = await select<{
+    physical: NamedNode;
+    fileName: Literal;
+    format: Literal;
+    size: Literal;
+    extension: Literal;
+  }>(storedFileQuery({ graph: TARGET_GRAPH, logicalUri }));
+  if (!row) {
+    return undefined;
+  }
+  let filePath: string;
+  try {
+    filePath = shareUriToPath(row.physical.value);
+  } catch {
+    return undefined;
+  }
+  const stat = await fs.stat(filePath).catch(() => undefined);
+  if (!stat?.isFile()) {
+    return undefined;
+  }
+  return {
+    path: filePath,
+    format: row.format.value,
+    extension: row.extension.value,
+    size: stat.size,
+    fileName: row.fileName.value,
+  };
 }
 
 /* Runs a collecting task. A failed attachment is logged as an error on the
@@ -95,7 +139,6 @@ export async function run(task: Task): Promise<void> {
 
   const pdfFiles: string[] = [];
   const documents: string[] = [];
-  // Each URL is downloaded once per task.
   const downloaded = new Map<string, DownloadResult>();
   let failures = 0;
 
@@ -110,8 +153,12 @@ export async function run(task: Task): Promise<void> {
     }
     const { id, logicalUri } = canonicalFile(url.value);
     try {
-      let result = downloaded.get(url.value);
-      if (!result) {
+      // A URL is downloaded once: reuse what this task or an earlier one
+      // stored for it.
+      let result = downloaded.get(url.value) ?? (await storedFile(logicalUri));
+      if (result) {
+        debug(`Attachment ${doc.value}: reusing ${result.path}`);
+      } else {
         result = await download(
           url.value,
           path.join(SHARE_FOLDER, 'attachments', id),
@@ -121,8 +168,8 @@ export async function run(task: Task): Promise<void> {
             allowPrivateHosts: ALLOW_PRIVATE_HOSTS,
           },
         );
-        downloaded.set(url.value, result);
       }
+      downloaded.set(url.value, result);
       const fileName = result.fileName || `${id}.${result.extension}`;
 
       // The canonical file. attachments-linking marks it as processed.

@@ -1,4 +1,4 @@
-import { DataFactory, Writer } from 'n3';
+import { DataFactory, Parser, Store, Writer } from 'n3';
 import type { BlankNode, Literal, NamedNode, Quad, Term } from 'n3';
 import { termToString } from 'rdf-string-ttl';
 import { v5 as uuidv5 } from 'uuid';
@@ -113,6 +113,51 @@ export function toTurtle(quads: Quad[]): Promise<string> {
   return new Promise((resolve, reject) =>
     writer.end((e, result) => (e ? reject(e) : resolve(result as string))),
   );
+}
+
+// Parses Turtle into quads.
+export function parseTurtle(turtle: string): Quad[] {
+  return new Parser({ format: 'text/turtle' }).parse(turtle);
+}
+
+/* The difference between two states of the same data: what to insert and
+   what to remove to go from the previous to the current. Equal literals are
+   equal however they are written ("3"^^xsd:integer and 3, "x" and
+   "x"^^xsd:string).
+   param:
+   - previous: the quads of the previous state
+   - current: the quads of the current state
+   returns:
+   - inserts: the quads of current that are not in previous
+   - removes: the quads of previous that are not in current
+   throws:
+   - when a quad has a blank node: its label differs per parse, so it cannot
+     be compared, and a DELETE DATA cannot remove it
+*/
+export function diffQuads(
+  previous: Quad[],
+  current: Quad[],
+): { inserts: Quad[]; removes: Quad[] } {
+  for (const q of [...previous, ...current]) {
+    if (
+      q.subject.termType === 'BlankNode' ||
+      q.object.termType === 'BlankNode'
+    ) {
+      throw new Error(
+        `Cannot diff a triple with a blank node: ${toSparqlTriples([q])}`,
+      );
+    }
+  }
+  const previousStore = new Store(previous);
+  const currentStore = new Store(current);
+  return {
+    inserts: currentStore
+      .getQuads(null, null, null, null)
+      .filter((q) => !previousStore.has(q)),
+    removes: previousStore
+      .getQuads(null, null, null, null)
+      .filter((q) => !currentStore.has(q)),
+  };
 }
 
 /* Quads written as triples for a SPARQL INSERT DATA block. Only the triple is

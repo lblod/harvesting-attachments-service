@@ -2,7 +2,12 @@
    be tested against a fixture store. The PREFIXES (SPARQL_PREFIXES) are
    prepended when they are run. */
 import { sparqlUri } from './rdf';
-import { JOB_OPERATION, OPERATIONS, STATUS } from './constants';
+import {
+  JOB_OPERATION,
+  OPERATIONS,
+  PUBLISH_OPERATIONS,
+  STATUS,
+} from './constants';
 
 // A URL whose path ends in .pdf. The query text holds \\. and the SPARQL
 // string literal unescapes it to the regex \.
@@ -12,7 +17,19 @@ function values(variable: string, iris: string[]): string {
   return `VALUES ?${variable} { ${iris.map(sparqlUri).join(' ')} }`;
 }
 
-/* The attachments in the public graph that were not processed yet.
+// The filter that ?doc was not processed yet: no file of it has the status
+// success.
+function notProcessed(targetGraph: string): string {
+  return `FILTER NOT EXISTS {
+            GRAPH ${sparqlUri(targetGraph)} {
+              ?file nie:dataSource ?doc ;
+                adms:status ${sparqlUri(STATUS.success)} .
+            }
+          }`;
+}
+
+/* The attachments in the public graph to collect: the ones not processed yet,
+   or, for a run started by hand, the ones it names.
    An attachment is part of a decision (dct:isPartOf) and is either typed
    foaf:Document or has a PDF URL (ending in .pdf, before any query string or
    fragment). The vendor's eli:related_to is not required: RDFa without
@@ -25,8 +42,9 @@ function values(variable: string, iris: string[]): string {
    - publicGraph: the graph of the harvested decisions
    - targetGraph: the graph of the downloaded files
    - limit: the most attachments to return
-   - docs: when given, only these attachments are candidates (a run started
-     by hand for chosen attachments)
+   - docs: when given, only these attachments are candidates, processed or
+     not: a run started by hand for chosen attachments, which republishes the
+     processed ones
    returns:
    - a SELECT of ?doc and ?url
 */
@@ -54,12 +72,7 @@ export function attachmentCandidatesQuery({
             BIND(COALESCE(?candidateOriginal, ?doc) AS ?candidateUrl)
             FILTER(EXISTS { ?doc a foaf:Document } || REGEX(STR(?candidateUrl), "${PDF_URL_PATTERN}", "i"))
           }
-          FILTER NOT EXISTS {
-            GRAPH ${sparqlUri(targetGraph)} {
-              ?file nie:dataSource ?doc ;
-                adms:status ${sparqlUri(STATUS.success)} .
-            }
-          }
+          ${docs.length ? '' : notProcessed(targetGraph)}
         }
         ORDER BY ?doc
         LIMIT ${Number(limit)}
@@ -214,6 +227,28 @@ export function deleteFileQuery({
     }`;
 }
 
+// The canonical file of an attachment, as collecting stored it: its file
+// name, media type, size and extension, and its physical file.
+export function storedFileQuery({
+  graph,
+  logicalUri,
+}: {
+  graph: string;
+  logicalUri: string;
+}): string {
+  return `
+    SELECT ?physical ?fileName ?format ?size ?extension WHERE {
+      GRAPH ${sparqlUri(graph)} {
+        ${sparqlUri(logicalUri)} nfo:fileName ?fileName ;
+          dct:format ?format ;
+          nfo:fileSize ?size ;
+          dbpedia:fileExtension ?extension .
+        ?physical nie:dataSource ${sparqlUri(logicalUri)} .
+      }
+    }
+    LIMIT 1`;
+}
+
 // The text and language pdf-content wrote on the attachments.
 export function attachmentTextQuery({
   graph,
@@ -299,4 +334,44 @@ export function inputFilesQuery({
       }
     }
     ORDER BY ?logical`;
+}
+
+/* The state of an attachment as it was last published: the input file of
+   attachments-insert-diff (the valid triples of the decision made of it) in
+   the latest job whose publish step succeeded. As get-previous-input-container
+   of harvesting-diff-service, but by attachment.
+   param:
+   - graph: the graph of the jobs and files
+   - doc: the attachment, the prov:wasDerivedFrom of the file
+   returns:
+   - a SELECT of ?physical and ?format, at most one row
+*/
+export function previousStateFileQuery({
+  graph,
+  doc,
+}: {
+  graph: string;
+  doc: string;
+}): string {
+  return `
+    SELECT ?physical ?format WHERE {
+      GRAPH ${sparqlUri(graph)} {
+        ?diffTask task:operation ${sparqlUri(OPERATIONS.insertDiff)} ;
+          adms:status ${sparqlUri(STATUS.success)} ;
+          dct:isPartOf ?job ;
+          dct:modified ?modified ;
+          task:inputContainer ?container .
+        ?container task:hasGraph ?fileContainer .
+        ?fileContainer task:hasFile ?logical .
+        ?logical prov:wasDerivedFrom ${sparqlUri(doc)} .
+        ?physical nie:dataSource ?logical .
+        OPTIONAL { ?logical dct:format ?format . }
+        ${values('publishOperation', PUBLISH_OPERATIONS)}
+        ?publishTask dct:isPartOf ?job ;
+          task:operation ?publishOperation ;
+          adms:status ${sparqlUri(STATUS.success)} .
+      }
+    }
+    ORDER BY DESC(?modified)
+    LIMIT 1`;
 }

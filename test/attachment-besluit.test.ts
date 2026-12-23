@@ -427,3 +427,30 @@ describe('contentAfter', () => {
     expect(contentAfter(text, { title: 'niet aanwezig' })).toBeUndefined();
   });
 });
+
+describe('the decision made of an attachment', () => {
+  // attachments-insert-diff compares the decision with its previous state
+  // triple by triple, which a blank node, labelled anew on every parse,
+  // would defeat.
+  test('has no blank nodes', () => {
+    const { quads } = withBehandelingen(ENTITY_QUADS, [BEHANDELING]);
+    const fallback = buildAttachmentQuads({
+      doc: DOC,
+      parents: [PARENT],
+      fileName: 'reglement.pdf',
+      text: PDF_TEXT,
+      language: NLD,
+      aiSystem: AI,
+    });
+
+    expect(quads.length).toBeGreaterThan(0);
+    expect(fallback.quads.length).toBeGreaterThan(0);
+    expect(
+      [...quads, ...fallback.quads].filter((q) =>
+        [q.subject, q.predicate, q.object].some(
+          (term) => term.termType === 'BlankNode',
+        ),
+      ),
+    ).toEqual([]);
+  });
+});

@@ -1,7 +1,6 @@
 import fs from 'fs';
 import fsp from 'fs/promises';
 import path from 'path';
-import { createHash } from 'crypto';
 import { Readable } from 'stream';
 import type { ReadableStream } from 'stream/web';
 import net from 'net';
@@ -43,7 +42,6 @@ export type DownloadResult = {
   format: string;
   extension: string;
   size: number;
-  sha256: string;
   fileName?: string;
 };
 
@@ -234,8 +232,8 @@ function failureMessage(url: string, e: unknown): string {
      extension follows from the media type
    - options: see DownloadOptions
    returns:
-   - the path, media type, extension, size and hash of the file, and its file
-     name according to the URL
+   - the path, media type, extension and size of the file, and its file name
+     according to the URL
    throws:
    - a DownloadError when the download fails or is refused; no file is left
      behind
@@ -273,7 +271,6 @@ export async function download(
 
   const temp = `${targetWithoutExtension}.download`;
   await fsp.mkdir(path.dirname(temp), { recursive: true });
-  const hash = createHash('sha256');
   let size = 0;
   try {
     await new Promise<void>((resolve, reject) => {
@@ -281,7 +278,6 @@ export async function download(
       const body = Readable.fromWeb(response.body as ReadableStream);
       body.on('data', (chunk: Buffer) => {
         size += chunk.length;
-        hash.update(chunk);
         if (size > maxBytes) {
           body.destroy(
             new DownloadError(
@@ -327,7 +323,6 @@ export async function download(
     format,
     extension,
     size,
-    sha256: hash.digest('hex'),
     fileName,
   };
 }

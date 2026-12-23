@@ -90,7 +90,7 @@ describe('attachmentCandidatesQuery', () => {
     );
   });
 
-  test('collects only the chosen attachments that are unprocessed attachments', () => {
+  test('collects only the chosen attachments, processed or not', () => {
     const docs = [
       'https://vendor.example/bijlage-4.pdf',
       ex('document-3'),
@@ -106,7 +106,13 @@ describe('attachmentCandidatesQuery', () => {
       }),
     );
 
+    // document-3 was processed already: naming it republishes it. document-2
+    // is no attachment.
     expect(result).toEqual([
+      {
+        doc: ex('document-3'),
+        url: 'https://vlavirgem.be/bijlages/done.pdf',
+      },
       {
         doc: 'https://vendor.example/bijlage-4.pdf',
         url: 'https://vendor.example/bijlage-4.pdf',
@@ -115,19 +121,17 @@ describe('attachmentCandidatesQuery', () => {
   });
 
   test('collects a downloaded attachment again until it is marked as processed', () => {
-    const docs = [ex('document-1'), ex('document-3')];
-
     // Both have a file; only that of document-3 has the status success.
-    const result = rows(
+    const docs = rows(
       attachmentCandidatesQuery({
         publicGraph: PUBLIC,
         targetGraph: HARVESTING,
         limit: 10,
-        docs,
       }),
-    );
+    ).map((row) => row.doc);
 
-    expect(result.map((row) => row.doc)).toEqual([ex('document-1')]);
+    expect(docs).toContain(ex('document-1'));
+    expect(docs).not.toContain(ex('document-3'));
   });
 
   test('limits the number of attachments per run', () => {

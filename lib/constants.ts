@@ -25,6 +25,13 @@ export const OPERATIONS = {
   insertDiff: `${TASK_OPERATION_BASE}attachments-insert-diff`,
 };
 
+// The operations of the publish step that follows attachments-insert-diff,
+// with and without the deletes of to-remove-triples.ttl.
+export const PUBLISH_OPERATIONS = [
+  `${TASK_OPERATION_BASE}publishHarvestedTriples`,
+  `${TASK_OPERATION_BASE}publishHarvestedTriplesWithDeletes`,
+];
+
 // The operation of the job the tasks are part of.
 export const JOB_OPERATION =
   'http://lblod.data.gift/id/jobs/concept/JobOperation/harvestAttachments';
