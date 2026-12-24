@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "types": ["mu-types", "node"],
+    "lib": ["ES2022", "dom"],
+    "module": "preserve",
+    "moduleResolution": "bundler"
+  },
+  "exclude": ["node_modules", "test", "vitest.config.ts"]
+}

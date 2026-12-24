@@ -1,0 +1,89 @@
+@prefix eli: <http://data.europa.eu/eli/ontology#> .
+@prefix besluit: <http://data.vlaanderen.be/ns/besluit#> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix foaf: <http://xmlns.com/foaf/0.1/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix nie: <http://www.semanticdesktop.org/ontologies/2007/01/19/nie#> .
+@prefix nfo: <http://www.semanticdesktop.org/ontologies/2007/03/22/nfo#> .
+@prefix oa: <http://www.w3.org/ns/oa#> .
+@prefix task: <http://redpencil.data.gift/vocabularies/tasks/> .
+@prefix adms: <http://www.w3.org/ns/adms#> .
+@prefix cogs: <http://vocab.deri.ie/cogs#> .
+@prefix ex: <http://data.lblod.info/id/> .
+
+# The vendor RDFa example (Vendor Pages) after harvesting: the attachment was renamed by add-uuids, with owl:sameAs
+# its original URL.
+<http://mu.semte.ch/graphs/public> {
+  ex:behandeling-1 a besluit:BehandelingVanAgendapunt ; prov:generated ex:besluit-1 .
+  ex:besluit-1 a besluit:Besluit ;
+    eli:related_to ex:document-1, ex:document-2, ex:document-3, ex:document-4 .
+
+  # 1. a proper attachment: eli:related_to + dct:isPartOf
+  ex:document-1 a foaf:Document ;
+    dct:isPartOf ex:besluit-1 ;
+    owl:sameAs <https://vlavirgem.be/bijlages/84112ac5-baed-47a7-a90c-a323d54b0e84.pdf> .
+
+  # 2. eli:related_to without dct:isPartOf: not an attachment
+  ex:document-2 a foaf:Document ;
+    owl:sameAs <https://vlavirgem.be/bijlages/other.pdf> .
+
+  # 3. an attachment that was processed already: its file has the status success
+  ex:document-3 a foaf:Document ;
+    dct:isPartOf ex:besluit-1 ;
+    owl:sameAs <https://vlavirgem.be/bijlages/done.pdf> .
+
+  # 4. an attachment without owl:sameAs: its own IRI is the URL
+  <https://vendor.example/bijlage-4.pdf> a foaf:Document ; dct:isPartOf ex:besluit-1 .
+  ex:besluit-1 eli:related_to <https://vendor.example/bijlage-4.pdf> .
+
+  # 5. an attachment without type whose URL is a PDF, as Zottegem publishes it: <a rev="dct:isPartOf"
+  #    property="eli:related_to" href="…"> without typeof makes eli:related_to the link text
+  <https://vendor.example/GetPublication/?filename=Reglement_5.PDF> dct:isPartOf ex:besluit-1 .
+  ex:besluit-1 eli:related_to "Reglement 5"@nl .
+
+  # 6. without type and not a PDF URL: not an attachment
+  <https://vendor.example/GetPublication/?filename=Pagina_6.html> dct:isPartOf ex:besluit-1 .
+}
+
+# The file of an attachment attachments-linking processed
+<http://mu.semte.ch/graphs/harvesting> {
+  ex:files-3 a nfo:FileDataObject ; nie:dataSource ex:document-3 ;
+    adms:status <http://redpencil.data.gift/id/concept/JobStatus/success> .
+}
+
+# Jobs and tasks
+<http://mu.semte.ch/graphs/harvesting> {
+  ex:job-1 a cogs:Job ;
+    task:operation <http://lblod.data.gift/id/jobs/concept/JobOperation/harvestAttachments> ;
+    adms:status <http://redpencil.data.gift/id/concept/JobStatus/busy> .
+  ex:collecting-1 dct:isPartOf ex:job-1 ;
+    task:operation <http://lblod.data.gift/id/jobs/concept/TaskOperation/attachments-collecting> ;
+    task:resultsContainer ex:container-1 .
+  ex:container-1 task:hasFile ex:taskfile-1 ; task:hasResource ex:document-1, <https://vendor.example/bijlage-4.pdf> .
+  ex:files-1 a nfo:FileDataObject ; nie:dataSource ex:document-1 ; nfo:fileName "bijlage.pdf" .
+  <share://attachments/files-1.pdf> a nfo:FileDataObject ; nie:dataSource ex:files-1 .
+  ex:taskfile-1 a nfo:FileDataObject ; nie:dataSource ex:document-1 .
+  <share://attachments-tasks/t1/files-1.pdf> a nfo:FileDataObject ; nie:dataSource ex:taskfile-1 .
+  ex:collecting-2 task:inputContainer ex:input-2 .
+  ex:input-2 task:hasResource <https://vendor.example/bijlage-4.pdf> .
+  ex:linking-1 dct:isPartOf ex:job-1 ;
+    task:operation <http://lblod.data.gift/id/jobs/concept/TaskOperation/attachments-linking> .
+}
+
+# shape-ner output for document-1
+<http://mu.semte.ch/graphs/harvesting> {
+  ex:annotation-2 a oa:Annotation ; oa:hasBody ex:besluit-ai-2 ; oa:hasTarget ex:target-2 .
+  ex:target-2 oa:hasSource ex:document-1 ; oa:hasSelector ex:selector-2 .
+  ex:selector-2 oa:start 120 .
+  ex:besluit-ai-2 a besluit:Besluit .
+
+  ex:annotation-1 a oa:Annotation ; oa:hasBody ex:besluit-ai-1 ; oa:hasTarget ex:target-1 .
+  ex:target-1 oa:hasSource ex:document-1 ; oa:hasSelector ex:selector-1 .
+  ex:selector-1 oa:start 0 .
+  ex:besluit-ai-1 a besluit:Besluit ; eli:title "Reglement"@nl ; eli:has_part ex:artikel-ai-1 .
+  ex:artikel-ai-1 a besluit:Artikel ; eli:number "1" .
+
+  ex:annotation-3 a oa:Annotation ; oa:hasBody ex:artikel-ai-1 ; oa:hasTarget ex:target-3 .
+  ex:target-3 oa:hasSource ex:document-1 .
+}
