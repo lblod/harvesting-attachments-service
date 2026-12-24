@@ -27,7 +27,7 @@ export async function select<R extends Row = Row>(
 
 // Runs an ASK query, with the PREFIXES prepended.
 export async function ask(queryString: string): Promise<boolean> {
-  const result = await querySudo(
+  const result = await querySudo<'ask'>(
     `${SPARQL_PREFIXES}\n${queryString}`,
     {},
     CONNECTION_OPTIONS,

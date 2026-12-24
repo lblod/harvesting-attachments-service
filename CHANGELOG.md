@@ -15,3 +15,12 @@ First version. Runs three tasks of the `harvestAttachments` job:
 - A run started by hand collects the attachments it names, also when they were processed already, so their decisions are made and published again
 - `attachments-insert-diff` compares the decision with the state of the last job that published it, and writes `to-remove-triples.ttl` for what is gone; the job publishes with `publishHarvestedTriplesWithDeletes`
 - An attachment whose file is still on the share is not downloaded again
+
+### Review fixes
+
+- Downloads from IPv4-mapped IPv6 hosts in the private network, such as `http://[::ffff:127.0.0.1]/`, are refused
+- The scheduled runs give up on an attachment after `MAX_DOWNLOAD_ATTEMPTS` failed downloads (default 5), so attachments that are gone for good no longer crowd out new ones
+- Two attachments with the same URL each get a file of their own: the file URI is derived from the attachment and its URL
+- `attachments-insert-diff` writes every insert file as N-Triples, keeps a published decision that is empty now, and fails per attachment instead of per task
+- A run started by hand logs the attachments it names that are not in the public graph
+- `GET /health`; `@lblod/mu-auth-sudo` 1.x, `env-var`, `body-parser` 2; pull requests are linted, type checked, tested and built; images for linux/amd64 and linux/arm64

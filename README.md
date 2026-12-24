@@ -27,14 +27,14 @@ attachments-collecting → pdf-to-oslo → shape-ner → attachments-linking →
 This service runs the three `attachments-*` operations:
 
 ### `attachments-collecting`
-- Finds, in the public graph, the documents that are `dct:isPartOf` a `besluit:Besluit`, are typed `foaf:Document` or have a PDF URL (path ending in `.pdf`, case-insensitive, e.g. `…/GetPublication/?filename=reglement.pdf`), and that are not processed yet: no file with `adms:status` success has them as `nie:dataSource`. `eli:related_to` is not required. A run started by hand can name the attachments to collect: `task:hasResource` on the input container of the collecting task; only those are then collected, also when they were processed already (see [Republishing](#republishing)). At most `MAX_ATTACHMENTS_PER_RUN` per run.
-- Downloads each from its `owl:sameAs` (the URL before the harvester renamed it), or else its own IRI, to `/share/attachments/{uuid}.{ext}`. The `{uuid}` is derived from the URL. Only public http(s) hosts are downloaded; hosts in the stack or the private network are refused (also after redirects).
+- Finds, in the public graph, the documents that are `dct:isPartOf` a `besluit:Besluit`, are typed `foaf:Document` or have a PDF URL (path ending in `.pdf`, case-insensitive, e.g. `…/GetPublication/?filename=reglement.pdf`), and that are not processed yet: no file with `adms:status` success has them as `nie:dataSource`. `eli:related_to` is not required. A run started by hand can name the attachments to collect: `task:hasResource` on the input container of the collecting task; only those are then collected, also when they were processed already (see [Republishing](#republishing)). At most `MAX_ATTACHMENTS_PER_RUN` per run. An attachment whose download failed `MAX_DOWNLOAD_ATTEMPTS` times (counted as `ext:failedDownloads` on the attachment in `TARGET_GRAPH`) is given up on by the scheduled runs, so attachments that are gone for good do not take the place of new ones; a run started by hand that names it still collects it.
+- Downloads each from its `owl:sameAs` (the URL before the harvester renamed it), or else its own IRI, to `/share/attachments/{uuid}.{ext}`. The `{uuid}` is derived from the attachment and its URL: two attachments with the same URL each get a file of their own, and the URL is downloaded once per task. Only public http(s) hosts are downloaded; hosts in the stack or the private network are refused (also after redirects).
 - An attachment whose file is still in `/share/attachments` is not downloaded again: its stored file is used. So a change to the document on the raadpleegomgeving is not picked up; to download it again, remove its file from `/share/attachments`.
 - Writes a logical and physical file (mu-file-service model) with `nie:dataSource <document>` in `TARGET_GRAPH`, replacing an earlier version of it.
 - Results container:
   - `task:hasFile` for each PDF, as a hard link under `/share/attachments-tasks/{task}/`. This is the input of pdf-content. The cleanup of old jobs removes the link, not the file.
   - `task:hasResource` for every downloaded document.
-- A failed download is logged as an error on the task and retried on the next run. A web page (HTML, by its media type or its first bytes) counts as a failed download: it is what a server returns instead of the document, e.g. "publication not available" with status 200.
+- A failed download is logged as an error on the task and retried on the next run, up to `MAX_DOWNLOAD_ATTEMPTS` times. An attachment the task names that is not an attachment of a decision in the public graph is logged as an error too. A web page (HTML, by its media type or its first bytes) counts as a failed download: it is what a server returns instead of the document, e.g. "publication not available" with status 200.
 - The task fails when another `harvestAttachments` job is busy.
 
 ### `attachments-linking`
@@ -51,8 +51,11 @@ For every document the collecting task of the job downloaded:
 
 ### `attachments-insert-diff`
 The diff step of the job. It writes the output of `harvesting-diff-service` (`new-insert-triples.ttl` and `to-remove-triples.ttl`, `prov:wasDerivedFrom <document>`), so `publishHarvestedTriplesWithDeletes` and `generatingDelta` work unchanged. Per `filtering` output file (the valid triples of one attachment):
-- published for the first time: the file is registered as it is as `new-insert-triples.ttl` (linked, not copied);
+- published for the first time: all its triples are written to `new-insert-triples.ttl`;
 - published before: the file is compared with the previous state of the attachment, the input file of `attachments-insert-diff` in the latest job whose `publishHarvestedTriples(WithDeletes)` task succeeded. The triples that are new go in `new-insert-triples.ttl`, the ones that are gone in `to-remove-triples.ttl`. A file that would be empty is left out, so an unchanged attachment gives none.
+- published before, but its decision is empty now (no text was extracted): nothing is registered and the published decision is kept. This is logged as an error on the task.
+
+An attachment that fails (for instance one with a blank node) is logged as an error on the task; the others are published.
 
 The diff files are N-Triples (one triple per line), as `publishHarvestedTriplesWithDeletes` and `generatingDelta` read them in chunks of lines. The `to-remove-triples.ttl` files are in a results container of their own (`task:hasFile` only): publishing inserts every file under `task:hasGraph`, whatever its name.
 
@@ -91,6 +94,7 @@ The previous state is a file of an earlier job: it is lost when that job is clea
 | `TARGET_GRAPH` | `http://mu.semte.ch/graphs/harvesting` | jobs, tasks, containers and files; the text and language written by pdf-content; the entities and annotations written by shape-ner. Configure those two services to write to this graph |
 | `PUBLIC_GRAPH` | `http://mu.semte.ch/graphs/public` | harvested decisions |
 | `MAX_ATTACHMENTS_PER_RUN` | `500` | |
+| `MAX_DOWNLOAD_ATTEMPTS` | `5` | how many scheduled runs try to download an attachment before they give up on it |
 | `MAX_FILE_SIZE_MB` | `50` | |
 | `DOWNLOAD_TIMEOUT_MS` | `60000` | |
 | `AI_SYSTEM` | `http://lblod.data.gift/id/pipelines/attachments-to-besluit/v1.0.0` | |
@@ -104,7 +108,21 @@ harvest_attachments:
     - ./data/files:/share
 ```
 
-Add a delta rule for `adms:status` → `JobStatus/scheduled`, calling `http://harvest_attachments/delta`, as for the other harvesting services.
+Add a delta rule for `adms:status` → `JobStatus/scheduled`, as for the other harvesting services:
+
+```js
+// delta-notifier configuration
+{
+  match: {
+    predicate: { type: 'uri', value: 'http://www.w3.org/ns/adms#status' },
+    object: { type: 'uri', value: 'http://redpencil.data.gift/id/concept/JobStatus/scheduled' },
+  },
+  callback: { url: 'http://harvest_attachments/delta', method: 'POST' },
+  options: { resourceFormat: 'v0.0.1', gracePeriod: 1000, ignoreFromSelf: true },
+}
+```
+
+`GET /health` answers `{ "status": "ok" }`.
 
 ## Development
 

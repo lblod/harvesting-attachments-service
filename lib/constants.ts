@@ -63,6 +63,7 @@ export const PREFIXES = {
   besluit: 'http://data.vlaanderen.be/ns/besluit#',
   foaf: 'http://xmlns.com/foaf/0.1/',
   oa: 'http://www.w3.org/ns/oa#',
+  ext: 'http://mu.semte.ch/vocabularies/ext/',
 };
 
 export type Prefix = keyof typeof PREFIXES;

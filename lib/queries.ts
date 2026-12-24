@@ -28,6 +28,16 @@ function notProcessed(targetGraph: string): string {
           }`;
 }
 
+// The filter that the download of ?doc failed fewer than maxAttempts times.
+function notGivenUp(targetGraph: string, maxAttempts: number): string {
+  return `FILTER NOT EXISTS {
+            GRAPH ${sparqlUri(targetGraph)} {
+              ?doc ext:failedDownloads ?failed .
+              FILTER(?failed >= ${Number(maxAttempts)})
+            }
+          }`;
+}
+
 /* The attachments in the public graph to collect: the ones not processed yet,
    or, for a run started by hand, the ones it names.
    An attachment is part of a decision (dct:isPartOf) and is either typed
@@ -38,13 +48,16 @@ function notProcessed(targetGraph: string): string {
    before the harvester renamed it, or else its own IRI. It is processed once
    attachments-linking gave its file (nie:dataSource the attachment) the status
    success: a downloaded file alone is not enough, as a later step can fail.
+   An attachment whose download failed maxAttempts times is given up on.
    param:
    - publicGraph: the graph of the harvested decisions
    - targetGraph: the graph of the downloaded files
    - limit: the most attachments to return
-   - docs: when given, only these attachments are candidates, processed or
-     not: a run started by hand for chosen attachments, which republishes the
-     processed ones
+   - maxAttempts: when given, the attachments whose download failed this many
+     times are left out
+   - docs: when given, only these attachments are candidates, processed,
+     given up on or not: a run started by hand for chosen attachments, which
+     republishes the processed ones
    returns:
    - a SELECT of ?doc and ?url
 */
@@ -52,13 +65,21 @@ export function attachmentCandidatesQuery({
   publicGraph,
   targetGraph,
   limit,
+  maxAttempts,
   docs = [],
 }: {
   publicGraph: string;
   targetGraph: string;
   limit: number;
+  maxAttempts?: number;
   docs?: string[];
 }): string {
+  const filters = docs.length
+    ? ''
+    : notProcessed(targetGraph) +
+      (maxAttempts
+        ? `\n          ${notGivenUp(targetGraph, maxAttempts)}`
+        : '');
   return `
     SELECT DISTINCT ?doc ?url WHERE {
       {
@@ -72,7 +93,7 @@ export function attachmentCandidatesQuery({
             BIND(COALESCE(?candidateOriginal, ?doc) AS ?candidateUrl)
             FILTER(EXISTS { ?doc a foaf:Document } || REGEX(STR(?candidateUrl), "${PDF_URL_PATTERN}", "i"))
           }
-          ${docs.length ? '' : notProcessed(targetGraph)}
+          ${filters}
         }
         ORDER BY ?doc
         LIMIT ${Number(limit)}
@@ -100,6 +121,44 @@ export function requestedDocumentsQuery({
       }
     }
     ORDER BY ?doc`;
+}
+
+// Counts a failed download of an attachment (ext:failedDownloads), so that
+// the scheduled runs give up on it after MAX_DOWNLOAD_ATTEMPTS.
+export function recordFailedDownloadQuery({
+  graph,
+  doc,
+}: {
+  graph: string;
+  doc: string;
+}): string {
+  return `
+    DELETE {
+      GRAPH ${sparqlUri(graph)} { ${sparqlUri(doc)} ext:failedDownloads ?failed . }
+    }
+    INSERT {
+      GRAPH ${sparqlUri(graph)} { ${sparqlUri(doc)} ext:failedDownloads ?next . }
+    }
+    WHERE {
+      OPTIONAL {
+        GRAPH ${sparqlUri(graph)} { ${sparqlUri(doc)} ext:failedDownloads ?failed . }
+      }
+      BIND(COALESCE(?failed, 0) + 1 AS ?next)
+    }`;
+}
+
+// Forgets the failed downloads of an attachment, once it is downloaded.
+export function clearFailedDownloadsQuery({
+  graph,
+  doc,
+}: {
+  graph: string;
+  doc: string;
+}): string {
+  return `
+    DELETE WHERE {
+      GRAPH ${sparqlUri(graph)} { ${sparqlUri(doc)} ext:failedDownloads ?failed . }
+    }`;
 }
 
 // Whether another harvestAttachments job is busy.
@@ -162,7 +221,7 @@ export function attachmentContextQuery({
       OPTIONAL { GRAPH ${sparqlUri(publicGraph)} { ?doc owl:sameAs ?original . } }
       BIND(COALESCE(?original, ?doc) AS ?url)
     }
-    ORDER BY ?doc ?parent`;
+    ORDER BY ?doc ?url ?parent`;
 }
 
 // The behandelingen that generated the given decisions (the parents of
@@ -264,7 +323,8 @@ export function attachmentTextQuery({
         ?doc prov:value ?text .
         OPTIONAL { ?doc eli:language ?language . }
       }
-    }`;
+    }
+    ORDER BY ?doc ?text`;
 }
 
 // The besluit:Besluit entities shape-ner found in the text of the

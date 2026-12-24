@@ -9,12 +9,14 @@ import { SPARQL_PREFIXES } from '../lib/constants';
 import {
   attachmentCandidatesQuery,
   attachmentContextQuery,
+  clearFailedDownloadsQuery,
   collectedDocumentsQuery,
   deleteFileQuery,
   entityTriplesQuery,
   fileTriplesQuery,
   otherBusyJobQuery,
   parentBehandelingenQuery,
+  recordFailedDownloadQuery,
   requestedDocumentsQuery,
   segmentedDecisionsQuery,
 } from '../lib/queries';
@@ -144,6 +146,37 @@ describe('attachmentCandidatesQuery', () => {
         }),
       ),
     ).toHaveLength(1);
+  });
+
+  test('gives up on an attachment whose download failed maxAttempts times, unless a run by hand names it', () => {
+    const doc = ex('document-1');
+    const candidates = (options: { maxAttempts?: number; docs?: string[] }) =>
+      rows(
+        attachmentCandidatesQuery({
+          publicGraph: PUBLIC,
+          targetGraph: HARVESTING,
+          limit: 10,
+          ...options,
+        }),
+      ).map((row) => row.doc);
+    const update = (query: string) =>
+      store.update(`${SPARQL_PREFIXES}\n${query}`);
+
+    try {
+      update(recordFailedDownloadQuery({ graph: HARVESTING, doc }));
+      update(recordFailedDownloadQuery({ graph: HARVESTING, doc }));
+
+      expect(candidates({ maxAttempts: 3 })).toContain(doc);
+      expect(candidates({ maxAttempts: 2 })).not.toContain(doc);
+      // The others are still collected.
+      expect(candidates({ maxAttempts: 2 })).toContain(
+        'https://vendor.example/bijlage-4.pdf',
+      );
+      expect(candidates({ maxAttempts: 2, docs: [doc] })).toEqual([doc]);
+    } finally {
+      update(clearFailedDownloadsQuery({ graph: HARVESTING, doc }));
+    }
+    expect(candidates({ maxAttempts: 2 })).toContain(doc);
   });
 });
 

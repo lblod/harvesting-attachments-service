@@ -146,6 +146,7 @@ beforeAll(async () => {
   // title. Its 10 December state is gzipped and writes 3 as "3"^^xsd:integer.
   // nieuw: its earlier job failed to publish, so it has no previous state.
   // ongewijzigd: republished without any change.
+  // leeg: republished, but no text was extracted now: its decision is empty.
   const files = {
     reglementOld: await shareFile('reglement-1.ttl', decision('Oud')),
     reglement: await shareFile(
@@ -165,6 +166,8 @@ beforeAll(async () => {
     ),
     nieuwNow: await shareFile('nieuw-now.ttl', decision('Nieuw')),
     ongewijzigdNow: await shareFile('ongewijzigd-now.ttl', decision('Zelfde')),
+    leeg: await shareFile('leeg.ttl', decision('Leeg')),
+    leegNow: await shareFile('leeg-now.ttl', ''),
   };
   const tasks = [
     diffTask({
@@ -180,7 +183,11 @@ beforeAll(async () => {
       job: 'job-10',
       status: STATUS.success,
       modified: '2026-12-10T10:00:00Z',
-      files: { reglement: files.reglement, ongewijzigd: files.ongewijzigd },
+      files: {
+        reglement: files.reglement,
+        ongewijzigd: files.ongewijzigd,
+        leeg: files.leeg,
+      },
       publishStatus: STATUS.success,
     }),
     diffTask({
@@ -200,6 +207,7 @@ beforeAll(async () => {
         reglement: files.reglementNow,
         nieuw: files.nieuwNow,
         ongewijzigd: files.ongewijzigdNow,
+        leeg: files.leegNow,
       },
     }),
   ];
@@ -270,7 +278,7 @@ describe('attachments-insert-diff', () => {
     }
   });
 
-  test('publishes an attachment without a published state as inserts only, by linking its file', async () => {
+  test('publishes an attachment without a published state as inserts only, one triple per line', async () => {
     const files = outputFiles('diff-now').filter(
       (file) => file.doc === 'nieuw',
     );
@@ -279,11 +287,34 @@ describe('attachments-insert-diff', () => {
       'new-insert-triples.ttl',
     ]);
     expect(files[0].underGraph).toBe(true);
-    const linked = await fs.stat(
-      path.join(share, files[0].physical.slice('share://'.length)),
+    // The input is Turtle with prefixes: written again as N-Triples.
+    const lines = await linesOf(files[0].physical);
+    expect(lines).toHaveLength(3);
+    for (const line of lines) {
+      expect(line).not.toMatch(/^@prefix/);
+      expect(parseTurtle(line)).toHaveLength(1);
+    }
+  });
+
+  test('keeps the published decision when the decision is empty now, and logs an error', () => {
+    expect(
+      outputFiles('diff-now').filter((file) => file.doc === 'leeg'),
+    ).toEqual([]);
+    const [message] = (
+      store.query(
+        `
+      PREFIX task: <http://redpencil.data.gift/vocabularies/tasks/>
+      PREFIX oslc: <http://open-services.net/ns/core#>
+      SELECT ?message WHERE {
+        GRAPH <${GRAPH}> {
+          <${EX}diff-now> task:error/oslc:message ?message .
+        }
+      }`,
+      ) as Map<string, { value: string }>[]
+    ).map((row) => row.get('message')!.value);
+    expect(message).toBe(
+      `Attachment ${EX}leeg: its decision is empty now, so the published one is kept`,
     );
-    const input = await fs.stat(path.join(share, 'previous', 'nieuw-now.ttl'));
-    expect(linked.ino).toBe(input.ino);
   });
 
   test('registers nothing for an attachment that did not change', () => {

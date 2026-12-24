@@ -44,6 +44,10 @@ app.get('/', function (_req, res) {
   res.send({ service: 'harvesting-attachments-service' });
 });
 
+app.get('/health', function (_req, res) {
+  res.send({ status: 'ok' });
+});
+
 /* Runs the tasks a delta scheduled: the subjects of the inserted
    adms:status triples whose object is the scheduled status. The delta is
    acknowledged right away; the tasks run in the background, one at a time.

@@ -85,7 +85,7 @@ async function fetchBatch(docs: string[]) {
 
   const logicalByDoc = new Map<string, string>();
   for (const [doc, rows] of context) {
-    logicalByDoc.set(doc, canonicalFile(rows[0].url.value).logicalUri);
+    logicalByDoc.set(doc, canonicalFile(doc, rows[0].url.value).logicalUri);
   }
   const logicalFiles = [...logicalByDoc.values()];
   const fileRows = await selectFor<TripleRow>(logicalFiles, () =>
@@ -236,7 +236,13 @@ export async function run(task: Task): Promise<void> {
           row.s.value === logicalUri &&
           row.p.value === ns('nfo', 'fileName').value,
       )?.o.value;
-      const text = texts.get(doc)?.[0];
+      const docTexts = texts.get(doc) ?? [];
+      if (docTexts.length > 1) {
+        warn(
+          `Attachment ${doc} has ${docTexts.length} texts (prov:value), using the first`,
+        );
+      }
+      const text = docTexts[0];
 
       const parents = [
         ...new Map(rows.map((row) => [row.parent.value, row.parent])).values(),

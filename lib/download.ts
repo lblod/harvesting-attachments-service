@@ -45,33 +45,40 @@ export type DownloadResult = {
   fileName?: string;
 };
 
+// The addresses that are loopback, private, link-local or otherwise not
+// public. A BlockList also matches the IPv4 ranges in their IPv4-mapped IPv6
+// form, in either notation: ::ffff:127.0.0.1 and ::ffff:7f00:1, which is how
+// URL writes the host of http://[::ffff:127.0.0.1]/.
+const PRIVATE_ADDRESSES = new net.BlockList();
+for (const [prefix, bits] of [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.168.0.0', 16],
+  ['224.0.0.0', 3],
+] as const) {
+  PRIVATE_ADDRESSES.addSubnet(prefix, bits, 'ipv4');
+}
+for (const [prefix, bits] of [
+  ['::', 128],
+  ['::1', 128],
+  ['fc00::', 7],
+  ['fe80::', 10],
+] as const) {
+  PRIVATE_ADDRESSES.addSubnet(prefix, bits, 'ipv6');
+}
+
 // Whether an IP address is loopback, private, link-local or otherwise not
-// public.
+// public. Anything that is not an IP address counts as private.
 export function isPrivateAddress(address: string): boolean {
-  if (net.isIPv4(address)) {
-    const [a, b] = address.split('.').map(Number);
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      a >= 224 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168)
-    );
+  const family = net.isIP(address);
+  if (family === 0) {
+    return true;
   }
-  const lower = address.toLowerCase();
-  if (lower.startsWith('::ffff:')) {
-    return isPrivateAddress(lower.slice(7));
-  }
-  return (
-    lower === '::' ||
-    lower === '::1' ||
-    lower.startsWith('fc') ||
-    lower.startsWith('fd') ||
-    lower.startsWith('fe80')
-  );
+  return PRIVATE_ADDRESSES.check(address, family === 4 ? 'ipv4' : 'ipv6');
 }
 
 /* Refuses URLs that point inside the stack or the private network, such as

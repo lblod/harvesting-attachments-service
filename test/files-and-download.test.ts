@@ -183,6 +183,18 @@ describe('assertPublicUrl', () => {
       /only http\(s\)/,
     );
   });
+
+  // URL writes these hosts in hex: [::ffff:7f00:1], [::ffff:a9fe:a9fe] and
+  // [::ffff:a00:1].
+  test('refuses IPv4-mapped IPv6 addresses of the private network', async () => {
+    for (const url of [
+      'http://[::ffff:127.0.0.1]/x.pdf',
+      'http://[::ffff:169.254.169.254]/x.pdf',
+      'http://[::ffff:10.0.0.1]/x.pdf',
+    ]) {
+      await expect(assertPublicUrl(url)).rejects.toThrow(/private address/);
+    }
+  });
 });
 
 describe('isPrivateAddress', () => {
@@ -190,7 +202,12 @@ describe('isPrivateAddress', () => {
     expect(isPrivateAddress('192.168.1.10')).toBe(true);
     expect(isPrivateAddress('::1')).toBe(true);
     expect(isPrivateAddress('::ffff:127.0.0.1')).toBe(true);
+    expect(isPrivateAddress('::ffff:7f00:1')).toBe(true);
+    expect(isPrivateAddress('fe90::1')).toBe(true);
+    expect(isPrivateAddress('fd12::1')).toBe(true);
     expect(isPrivateAddress('8.8.8.8')).toBe(false);
+    expect(isPrivateAddress('::ffff:808:808')).toBe(false);
+    expect(isPrivateAddress('2001:4860:4860::8888')).toBe(false);
   });
 });
 

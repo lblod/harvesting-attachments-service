@@ -1,7 +1,15 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { randomUUID } from 'crypto';
-import { literal, namedNode, ns, quad, RDF_TYPE, toSparqlTriples } from './rdf';
+import {
+  literal,
+  namedNode,
+  ns,
+  quad,
+  RDF_TYPE,
+  sparqlUri,
+  toSparqlTriples,
+} from './rdf';
 import type { NamedNode, Quad, Term } from './rdf';
 import { BASES, SERVICE_URI } from './constants';
 import { SHARE_FOLDER } from './env';
@@ -160,5 +168,5 @@ export function newLogicalFile(id: string = randomUUID()): {
 
 // An INSERT DATA of quads in a graph.
 export function insertDataQuery(graph: string, quads: Quad[]): string {
-  return `INSERT DATA { GRAPH <${graph}> {\n${toSparqlTriples(quads)}\n} }`;
+  return `INSERT DATA { GRAPH ${sparqlUri(graph)} {\n${toSparqlTriples(quads)}\n} }`;
 }
