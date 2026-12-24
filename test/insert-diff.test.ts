@@ -89,28 +89,41 @@ function diffTask({
     ${publishTriples}`;
 }
 
-// The files the task registered, by file name and attachment.
+// The files the task registered, by file name and attachment, and whether
+// they are under task:hasGraph, the files publishing inserts.
 function outputFiles(task: string) {
   const rows = store.query(`
     PREFIX task: <http://redpencil.data.gift/vocabularies/tasks/>
     PREFIX nfo: <http://www.semanticdesktop.org/ontologies/2007/03/22/nfo#>
     PREFIX nie: <http://www.semanticdesktop.org/ontologies/2007/01/19/nie#>
     PREFIX prov: <http://www.w3.org/ns/prov#>
-    SELECT ?fileName ?doc ?physical WHERE {
+    SELECT ?fileName ?doc ?physical ?underGraph WHERE {
       GRAPH <${GRAPH}> {
-        <${EX}${task}> task:resultsContainer ?graphs .
-        ?graphs task:hasGraph ?container .
         <${EX}${task}> task:resultsContainer ?container .
         ?container a nfo:DataContainer ; task:hasFile ?logical .
         ?logical nfo:fileName ?fileName ; prov:wasDerivedFrom ?doc .
         ?physical nie:dataSource ?logical .
+        BIND(EXISTS {
+          <${EX}${task}> task:resultsContainer ?graphs .
+          ?graphs task:hasGraph ?container .
+        } AS ?underGraph)
       }
     }`) as Map<string, { value: string }>[];
   return rows.map((row) => ({
     fileName: row.get('fileName')!.value,
     doc: row.get('doc')!.value.slice(EX.length),
     physical: row.get('physical')!.value,
+    underGraph: row.get('underGraph')!.value === 'true',
   }));
+}
+
+// The lines of a file on the share.
+async function linesOf(shareUri: string): Promise<string[]> {
+  const text = await fs.readFile(
+    path.join(share, shareUri.slice('share://'.length)),
+    'utf8',
+  );
+  return text.split('\n').filter((line) => line.trim());
 }
 
 // The triples of a file on the share, as "predicate object" strings.
@@ -148,7 +161,7 @@ beforeAll(async () => {
     ongewijzigd: await shareFile('ongewijzigd.ttl', decision('Zelfde')),
     reglementNow: await shareFile(
       'reglement-now.ttl',
-      decision('Parkeerreglement'),
+      decision('Parkeer\\nreglement'),
     ),
     nieuwNow: await shareFile('nieuw-now.ttl', decision('Nieuw')),
     ongewijzigdNow: await shareFile('ongewijzigd-now.ttl', decision('Zelfde')),
@@ -225,9 +238,36 @@ describe('attachments-insert-diff', () => {
     const removes = files.find((f) => f.fileName === 'to-remove-triples.ttl')!;
     // Compared with 10 December, the latest published state, not 1 December.
     expect(await contentOf(inserts.physical)).toEqual([
-      'title Parkeerreglement',
+      'title Parkeer\nreglement',
     ]);
     expect(await contentOf(removes.physical)).toEqual(['title Reglement']);
+  });
+
+  test('keeps the removals out of task:hasGraph, as publishing inserts every file there', () => {
+    const files = outputFiles('diff-now').filter(
+      (file) => file.doc === 'reglement',
+    );
+
+    expect(
+      Object.fromEntries(files.map((file) => [file.fileName, file.underGraph])),
+    ).toEqual({
+      'new-insert-triples.ttl': true,
+      'to-remove-triples.ttl': false,
+    });
+  });
+
+  test('writes one triple per line, as publishing and generatingDelta read the files in chunks of lines', async () => {
+    const files = outputFiles('diff-now').filter(
+      (file) => file.doc === 'reglement',
+    );
+
+    for (const file of files) {
+      const lines = await linesOf(file.physical);
+      expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) {
+        expect(parseTurtle(line)).toHaveLength(1);
+      }
+    }
   });
 
   test('publishes an attachment without a published state as inserts only, by linking its file', async () => {
@@ -238,6 +278,7 @@ describe('attachments-insert-diff', () => {
     expect(files.map((file) => file.fileName)).toEqual([
       'new-insert-triples.ttl',
     ]);
+    expect(files[0].underGraph).toBe(true);
     const linked = await fs.stat(
       path.join(share, files[0].physical.slice('share://'.length)),
     );

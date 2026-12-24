@@ -115,6 +115,16 @@ export function toTurtle(quads: Quad[]): Promise<string> {
   );
 }
 
+// Serializes quads to N-Triples: one triple per line, without prefixes, so a
+// file can be read in chunks of lines.
+export function toNTriples(quads: Quad[]): Promise<string> {
+  const writer = new Writer({ format: 'N-Triples' });
+  writer.addQuads(quads);
+  return new Promise((resolve, reject) =>
+    writer.end((e, result) => (e ? reject(e) : resolve(result as string))),
+  );
+}
+
 // Parses Turtle into quads.
 export function parseTurtle(turtle: string): Quad[] {
   return new Parser({ format: 'text/turtle' }).parse(turtle);

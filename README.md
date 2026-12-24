@@ -54,6 +54,8 @@ The diff step of the job. It writes the output of `harvesting-diff-service` (`ne
 - published for the first time: the file is registered as it is as `new-insert-triples.ttl` (linked, not copied);
 - published before: the file is compared with the previous state of the attachment, the input file of `attachments-insert-diff` in the latest job whose `publishHarvestedTriples(WithDeletes)` task succeeded. The triples that are new go in `new-insert-triples.ttl`, the ones that are gone in `to-remove-triples.ttl`. A file that would be empty is left out, so an unchanged attachment gives none.
 
+The diff files are N-Triples (one triple per line), as `publishHarvestedTriplesWithDeletes` and `generatingDelta` read them in chunks of lines. The `to-remove-triples.ttl` files are in a results container of their own (`task:hasFile` only): publishing inserts every file under `task:hasGraph`, whatever its name.
+
 The comparison is triple by triple, so the decision must not contain blank nodes: a file with one fails the task.
 
 ## Republishing

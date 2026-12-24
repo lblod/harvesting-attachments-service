@@ -1,9 +1,14 @@
 /* C3, attachments-insert-diff: the diff step of the attachments job.
    publishHarvestedTriples(WithDeletes) and generatingDelta expect the output
-   of the diff step: files named new-insert-triples.ttl and
-   to-remove-triples.ttl, in a container with task:hasFile and one with
-   task:hasGraph. This step makes them from the filtering output files (the
-   valid triples), one per attachment.
+   of the diff step of harvesting-diff-service, one triple per line
+   (N-Triples), as they read the files in chunks of lines:
+   - files named new-insert-triples.ttl, in a container with task:hasFile and
+     one with task:hasGraph: publishing inserts the files under
+     task:hasGraph, whatever their name;
+   - files named to-remove-triples.ttl, in a container of their own with
+     task:hasFile only: publishing with deletes removes them.
+   This step makes them from the filtering output files (the valid triples),
+   one per attachment.
    - An attachment published for the first time: all its triples are inserts.
      Its file is registered again that way; the physical file is linked, not
      copied.
@@ -23,9 +28,9 @@ import {
   pathToShareUri,
   shareUriToPath,
 } from './files';
-import { appendResultFiles } from './task';
+import { appendResultFiles, appendResultsContainer } from './task';
 import type { Task } from './task';
-import { diffQuads, ns, parseTurtle, toTurtle } from './rdf';
+import { diffQuads, ns, parseTurtle, toNTriples } from './rdf';
 import type { Literal, NamedNode, Quad } from './rdf';
 import { SHARE_FOLDER, TARGET_GRAPH } from './env';
 import { debug } from './log';
@@ -49,7 +54,8 @@ export async function run(task: Task): Promise<void> {
   const inputs = await select<InputFile>(
     inputFilesQuery({ graph: TARGET_GRAPH, task: task.uri }),
   );
-  const outputFiles: string[] = [];
+  const insertFiles: string[] = [];
+  const removeFiles: string[] = [];
   for (const input of inputs) {
     const [previous] = await select<{ physical: NamedNode }>(
       previousStateFileQuery({
@@ -58,13 +64,20 @@ export async function run(task: Task): Promise<void> {
       }),
     );
     if (previous) {
-      outputFiles.push(...(await registerDiff(task, input, previous.physical)));
+      const diff = await registerDiff(task, input, previous.physical);
+      insertFiles.push(...diff.inserts);
+      removeFiles.push(...diff.removes);
     } else {
-      outputFiles.push(await registerAsInserts(task, input));
+      insertFiles.push(await registerAsInserts(task, input));
     }
   }
-  await appendResultFiles(task, outputFiles);
-  debug(`Task ${task.uri}: ${outputFiles.length} insert and remove files`);
+  await appendResultFiles(task, insertFiles);
+  if (removeFiles.length) {
+    await appendResultsContainer(task, { files: removeFiles });
+  }
+  debug(
+    `Task ${task.uri}: ${insertFiles.length} insert and ${removeFiles.length} remove files`,
+  );
 }
 
 // The folder of the task's files on the share.
@@ -152,44 +165,59 @@ async function readTurtleFile(shareUri: string): Promise<Quad[]> {
    - input: the input file
    - previous: the physical file of the previous state
    returns:
-   - the logical files registered: none when nothing changed
+   - the logical files of the inserts and of the removals: none when nothing
+     changed
 */
 async function registerDiff(
   task: Task,
   input: InputFile,
   previous: NamedNode,
-): Promise<string[]> {
-  const { inserts, removes } = diffQuads(
+): Promise<{ inserts: string[]; removes: string[] }> {
+  const diff = diffQuads(
     await readTurtleFile(previous.value),
     await readTurtleFile(input.physical.value),
   );
   debug(
-    `Attachment ${input.derivedFrom.value}: ${inserts.length} triples to insert, ${removes.length} to remove`,
+    `Attachment ${input.derivedFrom.value}: ${diff.inserts.length} triples to insert, ${diff.removes.length} to remove`,
   );
-  const files: string[] = [];
-  for (const [quads, prefix, fileName] of [
-    [inserts, 'new-insert', INSERT_FILE_NAME],
-    [removes, 'to-remove', REMOVE_FILE_NAME],
-  ] as const) {
-    if (quads.length === 0) {
-      continue;
-    }
-    const logical = newLogicalFile();
-    const target = path.join(
-      taskFolder(task),
-      `${prefix}-${logical.logicalId}.ttl`,
-    );
-    await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, await toTurtle(quads));
-    files.push(
-      await registerFile({
-        target,
-        fileName,
-        logical,
-        format: 'text/turtle',
-        derivedFrom: input.derivedFrom,
-      }),
-    );
+  return {
+    inserts: await registerQuads(task, input, diff.inserts, INSERT_FILE_NAME),
+    removes: await registerQuads(task, input, diff.removes, REMOVE_FILE_NAME),
+  };
+}
+
+/* Writes quads to a file of the task, one triple per line, and registers it.
+   param:
+   - task: the insert-diff task
+   - input: the input file the quads were derived from
+   - quads: the quads to write
+   - fileName: INSERT_FILE_NAME or REMOVE_FILE_NAME
+   returns:
+   - the logical file, or none when there are no quads
+*/
+async function registerQuads(
+  task: Task,
+  input: InputFile,
+  quads: Quad[],
+  fileName: string,
+): Promise<string[]> {
+  if (quads.length === 0) {
+    return [];
   }
-  return files;
+  const logical = newLogicalFile();
+  const target = path.join(
+    taskFolder(task),
+    `${path.basename(fileName, '.ttl')}-${logical.logicalId}.ttl`,
+  );
+  await fs.mkdir(path.dirname(target), { recursive: true });
+  await fs.writeFile(target, await toNTriples(quads));
+  return [
+    await registerFile({
+      target,
+      fileName,
+      logical,
+      format: 'text/turtle',
+      derivedFrom: input.derivedFrom,
+    }),
+  ];
 }
