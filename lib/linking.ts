@@ -1,7 +1,9 @@
 /* C2, attachments-linking: for every attachment the collecting task of this
    job downloaded, writes a TTL file with the AI-generated decision made of it
    (see attachment-besluit.ts), for the filtering step, and gives its file the
-   status success. That marks the attachment as processed: the next run does
+   status success. An attachment that is not a decision itself (shape-ner found
+   none in its text, e.g. a jaarrekening) or whose text was not extracted gets
+   an empty TTL file: nothing is published for it. That marks the attachment as processed: the next run does
    not collect it again. The file is not published: it stays out of the public
    graph. */
 import fs from 'fs/promises';
@@ -209,7 +211,8 @@ export async function run(task: Task): Promise<void> {
     decisions: 0,
     segmented: 0,
     withoutBehandeling: 0,
-    fileOnly: 0,
+    withoutText: 0,
+    notADecision: 0,
   };
   for (const batch of chunk(docs, 50)) {
     const {
@@ -270,8 +273,13 @@ export async function run(task: Task): Promise<void> {
         if (result.behandelingen.length === 0) {
           stats.withoutBehandeling++;
         }
+      } else if (!text?.text.value?.trim()) {
+        stats.withoutText++;
       } else {
-        stats.fileOnly++;
+        stats.notADecision++;
+        debug(
+          `Attachment ${doc}: shape-ner found no decision in its text, nothing is published`,
+        );
       }
       outputFiles.push(await writeOutputFile(task, doc, result.quads));
       if (logicalUri && fileRows.some((row) => row.s.value === logicalUri)) {
@@ -289,6 +297,7 @@ export async function run(task: Task): Promise<void> {
     `Task ${task.uri}: ${stats.decisions} AI-generated decisions ` +
       `(${stats.segmented} segmented by shape-ner, ` +
       `${stats.withoutBehandeling} without a behandeling: their parent has none or more than one), ` +
-      `${stats.fileOnly} attachments with only a file`,
+      `${stats.withoutText} attachments without extracted text, ` +
+      `${stats.notADecision} attachments that are not a decision`,
   );
 }

@@ -1,17 +1,10 @@
 /* Builds the triples attachments-linking publishes for one attachment: when
-   its text was extracted, the AI-generated decision (besluit:Besluit) made of
-   it, linked to the decision it is part of. Pure: no I/O. */
-import {
-  literal,
-  namedNode,
-  ns,
-  quad,
-  RDF_TYPE,
-  muUuidOf,
-  uuidOf,
-} from './rdf';
+   shape-ner found a decision in its text, the AI-generated decision
+   (besluit:Besluit) made of it, linked to the decision it is part of. An
+   attachment that is not a decision itself (e.g. a jaarrekening) gets none.
+   Pure: no I/O. */
+import { literal, namedNode, ns, quad, RDF_TYPE, muUuidOf } from './rdf';
 import type { Literal, NamedNode, Quad, Term } from './rdf';
-import { BASES } from './constants';
 
 const BESLUIT = ns('besluit', 'Besluit');
 const ARTIKEL = ns('besluit', 'Artikel');
@@ -53,12 +46,6 @@ const ARTICLE_SINGLE = [NUMBER, TITLE, VALUE, LANGUAGE].map(
 // The words at the end of a passage that must match when the passage as a
 // whole is not found in the text.
 const TAIL_WORDS = 12;
-
-// The URI of the decision made of an attachment when shape-ner found none in
-// its text.
-export function fallbackDecisionUri(doc: string): string {
-  return `${BASES.besluit}${uuidOf(`besluit:${doc}`)}`;
-}
 
 /* The mu:uuid of a decision or article, by the rule of the add-uuids step
    this job does not have: the one it has already (from shape-ner), or else one
@@ -191,7 +178,9 @@ export type AttachmentInput = {
   text?: Literal;
   // Its language (pdf-content).
   language?: NamedNode;
-  // The decision shape-ner found in the text, if any.
+  // The decision shape-ner found in the text, if any; without it no decision
+  // is made: shape-ner finds none in an attachment that is not a decision
+  // itself, such as a jaarrekening.
   entity?: NamedNode;
   // The triples of that decision and of its parts.
   entityQuads?: Quad[];
@@ -206,9 +195,9 @@ export type AttachmentQuads = {
   articles: NamedNode[];
 };
 
-/* The triples to publish for an attachment: when its text was extracted, the
-   decision made of it with its articles (its file is recorded by
-   attachments-linking itself).
+/* The triples to publish for an attachment: when shape-ner found a decision
+   in its extracted text, that decision with its articles; else none (its file
+   is recorded by attachments-linking itself).
    param:
    - input: see AttachmentInput
    returns:
@@ -227,14 +216,12 @@ export function buildAttachmentQuads({
   aiSystem,
 }: AttachmentInput): AttachmentQuads {
   const quads: Quad[] = [];
-  if (!text || !text.value?.trim()) {
+  if (!text || !text.value?.trim() || !entity) {
     return { quads, behandelingen: [], articles: [] };
   }
 
-  const decision = entity || namedNode(fallbackDecisionUri(doc.value));
-  const entityValues = entity
-    ? valuesBySubject(entityQuads, entity)
-    : new Map<string, Term[]>();
+  const decision = entity;
+  const entityValues = valuesBySubject(entityQuads, entity);
   const add = (subject: Term, predicate: NamedNode, object: Term) =>
     quads.push(
       quad(subject as Quad['subject'], predicate, object as Quad['object']),

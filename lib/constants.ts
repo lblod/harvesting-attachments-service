@@ -10,7 +10,6 @@ export const UUID_NAMESPACE = 'a3c1b0f0-5b0e-4c4e-9d1e-7a2b8c6f4e10';
 // The bases of the resources this service creates.
 export const BASES = {
   file: 'http://data.lblod.info/id/files/',
-  besluit: 'http://data.lblod.info/id/besluit/',
   dataContainer: 'http://redpencil.data.gift/id/dataContainers/',
   error: 'http://redpencil.data.gift/id/jobs/error/',
 };

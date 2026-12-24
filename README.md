@@ -40,10 +40,11 @@ This service runs the three `attachments-*` operations:
 ### `attachments-linking`
 For every document the collecting task of the job downloaded:
 - it gives the file of the document the `adms:status` `http://redpencil.data.gift/id/concept/JobStatus/success`. That makes the document processed: the next run does not collect it again, also when a later step of this job fails. When an earlier step (pdf-content or shape-ner) fails, the file has no status and the next run tries the document again. The file is not published: it is neither in the public graph nor in the TTL file, so it is not in the delta.
-- it writes a TTL file (`prov:wasDerivedFrom <document>`) for the filtering step, with, when pdf-content extracted its text, the decision made of it:
-  - the first `besluit:Besluit` shape-ner found in the text, with its articles, or else a decision with only the file name as title;
+- it writes a TTL file (`prov:wasDerivedFrom <document>`) for the filtering step, with, when pdf-content extracted its text and shape-ner found a decision in it, that decision:
+  - the first `besluit:Besluit` shape-ner found in the text, with its articles. shape-ner finds none in a document that is not a decision itself, such as a jaarrekening or a meerjarenplan: its TTL file is then empty, so nothing is published for it, and the document is still processed. The log of the task counts these documents, and those without extracted text, apart;
+  - its title: the one shape-ner found, or else the file name;
   - the `mu:uuid` of the decision and its articles: the one shape-ner gave them, or else `uuidv5(IRI)` in the URL namespace. That is the rule of the `add-uuids` step, which this job does not have;
-  - its content (`prov:value`) is the decision itself (the beschikkend gedeelte) as shape-ner found it. When shape-ner found none, it is the text after the motivering or, without a motivering, the text after the title (both matched in the PDF text ignoring whitespace and case; a long motivering by its last words). It is never the full text of the PDF, which stays on the document in `TARGET_GRAPH`;
+  - its content (`prov:value`) is the decision itself (the beschikkend gedeelte) as shape-ner found it. When shape-ner found no content, it is the text after the motivering or, without a motivering, the text after the title (both matched in the PDF text ignoring whitespace and case; a long motivering by its last words). It is never the full text of the PDF, which stays on the document in `TARGET_GRAPH`;
   - one value per single-valued property;
   - `eli:number` of the articles as a string;
   - the links to the parent decision and to the behandeling that generated the parent decision, when there is exactly one (`prov:generated` and `prov:wasGeneratedBy`). The behandeling is never taken from shape-ner.
@@ -83,7 +84,7 @@ A job started by hand on 20 December for that attachment:
 4. `publishHarvestedTriplesWithDeletes` removes the old title from the public graph and adds the new one.
 5. `generatingDelta` writes both in a delta, so consumers get the correction too.
 
-The decision keeps its URI when it is the fallback (derived from the attachment). When shape-ner gives it, or its articles, a new URI, the old decision is removed as a whole and the new one inserted.
+When shape-ner gives the decision, or its articles, a new URI, the old decision is removed as a whole and the new one inserted. When it finds no decision any more (the document is not a decision), the published one is kept and the task logs an error, as for a document whose text is no longer extracted.
 
 The previous state is a file of an earlier job: it is lost when that job is cleaned up. Today the cleanup of the harvester keeps successful `harvestAttachments` jobs (it only cleans up successful jobs with a `collecting` task). Without a previous state, the decision is published as inserts only, and triples that changed stay in the public graph next to the new ones.
 

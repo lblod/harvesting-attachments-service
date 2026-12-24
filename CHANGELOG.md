@@ -16,6 +16,11 @@ First version. Runs three tasks of the `harvestAttachments` job:
 - `attachments-insert-diff` compares the decision with the state of the last job that published it, and writes `to-remove-triples.ttl` for what is gone; the job publishes with `publishHarvestedTriplesWithDeletes`
 - An attachment whose file is still on the share is not downloaded again
 
+### Attachments that are not a decision
+
+- An attachment is only made a decision when shape-ner found one in its text: there is no fallback decision with the file name as title any more. A document that is not a decision itself, such as a jaarrekening, publishes nothing and is still marked as processed
+- The linking log counts the attachments without extracted text and those that are not a decision apart
+
 ### Review fixes
 
 - Downloads from IPv4-mapped IPv6 hosts in the private network, such as `http://[::ffff:127.0.0.1]/`, are refused

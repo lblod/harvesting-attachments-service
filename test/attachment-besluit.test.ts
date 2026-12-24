@@ -2,7 +2,6 @@ import { describe, expect, test } from 'vitest';
 import {
   buildAttachmentQuads,
   contentAfter,
-  fallbackDecisionUri,
   titleFromFileName,
 } from '../lib/attachment-besluit';
 import { literal, namedNode, ns, quad, RDF_TYPE } from '../lib/rdf';
@@ -216,37 +215,47 @@ describe('buildAttachmentQuads', () => {
     }
   });
 
-  test('without a shape-ner decision, gives a fallback decision the file name as title, and no content when that title is not in the text', () => {
+  test('publishes nothing for an attachment shape-ner found no decision in, such as a jaarrekening', () => {
     const { quads, decision, behandelingen } = buildAttachmentQuads({
       doc: DOC,
       parents: [PARENT],
-      fileName: 'Bestek%20huur%20containerklassen.pdf',
+      parentBehandelingen: [BEHANDELING],
+      fileName: 'Jaarrekening_2023_AGB_17-06-2024_55966.pdf',
       text: TEXT,
       language: NLD,
       aiSystem: AI,
     });
 
-    expect(decision?.value).toBe(fallbackDecisionUri(DOC.value));
-    expect(has(quads, decision!, RDF_TYPE, ns('besluit', 'Besluit'))).toBe(
-      true,
-    );
-    // The full text of the PDF is not the content of the decision.
-    expect(objects(quads, decision!, ns('prov', 'value'))).toEqual([]);
+    expect(decision).toBeUndefined();
+    expect(quads).toEqual([]);
+    expect(behandelingen).toEqual([]);
+  });
+
+  test('without a title from shape-ner, gives the decision the file name as title, and no content when that title is not in the text', () => {
+    const { quads, decision } = buildAttachmentQuads({
+      doc: DOC,
+      parents: [PARENT],
+      fileName: 'Bestek%20huur%20containerklassen.pdf',
+      text: TEXT,
+      language: NLD,
+      entity: ENTITY,
+      entityQuads: [quad(ENTITY, RDF_TYPE, ns('besluit', 'Besluit'))],
+      aiSystem: AI,
+    });
+
+    expect(decision).toEqual(ENTITY);
     expect(
       has(
         quads,
-        decision!,
+        ENTITY,
         ns('eli', 'title'),
         literal('Bestek huur containerklassen', 'nl'),
       ),
     ).toBe(true);
-    expect(has(quads, decision!, ns('prov', 'wasAttributedTo'), AI)).toBe(true);
-    expect(has(quads, PARENT, ns('eli', 'related_to'), decision!)).toBe(true);
-    // No deterministic link to a behandeling.
-    expect(behandelingen).toEqual([]);
-    expect(quads.some((q) => q.predicate.equals(ns('prov', 'generated')))).toBe(
-      false,
-    );
+    // The full text of the PDF is not the content of the decision.
+    expect(objects(quads, ENTITY, ns('prov', 'value'))).toEqual([]);
+    expect(has(quads, ENTITY, ns('prov', 'wasAttributedTo'), AI)).toBe(true);
+    expect(has(quads, PARENT, ns('eli', 'related_to'), ENTITY)).toBe(true);
   });
 
   test('gives the decision and its articles the mu:uuid of shape-ner, or else one derived from their IRI', () => {
@@ -265,22 +274,6 @@ describe('buildAttachmentQuads', () => {
     // add-uuids gives it.
     expect(objects(quads, ART2, ns('mu', 'uuid'))).toEqual([
       literal('d7d82fc7-d094-5b77-8df9-a72c2ad039bd'),
-    ]);
-  });
-
-  test('gives the fallback decision the mu:uuid add-uuids would derive from its IRI', () => {
-    const { quads, decision } = buildAttachmentQuads({
-      doc: DOC,
-      parents: [PARENT],
-      text: TEXT,
-      aiSystem: AI,
-    });
-
-    expect(decision?.value).toBe(
-      'http://data.lblod.info/id/besluit/0596f66c-e80c-5b72-84e8-29c38100a1fe',
-    );
-    expect(objects(quads, decision!, ns('mu', 'uuid'))).toEqual([
-      literal('81b0013a-bc39-59c5-b095-3b7afc0bdfe5'),
     ]);
   });
 
@@ -386,15 +379,6 @@ describe('buildAttachmentQuads', () => {
   });
 });
 
-describe('fallbackDecisionUri', () => {
-  test('is stable for an attachment', () => {
-    expect(fallbackDecisionUri(DOC.value)).toBe(fallbackDecisionUri(DOC.value));
-    expect(fallbackDecisionUri(DOC.value)).toMatch(
-      /^http:\/\/data\.lblod\.info\/id\/besluit\/[0-9a-f-]{36}$/,
-    );
-  });
-});
-
 describe('titleFromFileName', () => {
   test('drops the extension', () => {
     expect(titleFromFileName('Retributiereglement_71444.pdf')).toBe(
@@ -434,19 +418,23 @@ describe('the decision made of an attachment', () => {
   // would defeat.
   test('has no blank nodes', () => {
     const { quads } = withBehandelingen(ENTITY_QUADS, [BEHANDELING]);
-    const fallback = buildAttachmentQuads({
+    // A decision without title or content from shape-ner: they come from
+    // the file name and the text.
+    const untitled = buildAttachmentQuads({
       doc: DOC,
       parents: [PARENT],
       fileName: 'reglement.pdf',
       text: PDF_TEXT,
       language: NLD,
+      entity: ENTITY,
+      entityQuads: [quad(ENTITY, RDF_TYPE, ns('besluit', 'Besluit'))],
       aiSystem: AI,
     });
 
     expect(quads.length).toBeGreaterThan(0);
-    expect(fallback.quads.length).toBeGreaterThan(0);
+    expect(untitled.quads.length).toBeGreaterThan(0);
     expect(
-      [...quads, ...fallback.quads].filter((q) =>
+      [...quads, ...untitled.quads].filter((q) =>
         [q.subject, q.predicate, q.object].some(
           (term) => term.termType === 'BlankNode',
         ),
