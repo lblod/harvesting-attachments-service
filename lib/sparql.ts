@@ -1,3 +1,6 @@
+/* Runs queries and updates on the triplestore with mu-auth-sudo, with the
+   PREFIXES prepended and retries allowed: a SELECT as rows of RDF/JS terms,
+   an ASK as a boolean. Also splits lists in chunks for VALUES blocks. */
 import { querySudo, updateSudo } from '@lblod/mu-auth-sudo';
 import type { ConnectionOptions } from '@lblod/mu-auth-sudo';
 import { rowsOf } from './rdf';

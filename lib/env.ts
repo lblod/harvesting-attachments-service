@@ -1,3 +1,7 @@
+/* The configuration of the service, from environment variables: the graphs
+   it works in, the limits of a collecting run and of a download, the share
+   folder and the AI system the generated decisions are attributed to. See
+   the table in the README. LOG_LEVEL is read in log.ts. */
 import envvar from 'env-var';
 
 // An integer of at least 1, as env-var's asIntPositive also accepts 0, which

@@ -1,3 +1,7 @@
+/* Files on the share in the mu-file-service model: a logical file and its
+   physical file (share:// URI), their triples, the mapping between share://
+   URIs and paths, and hard links so that the cleanup of a job removes a
+   link, not the file. */
 import fs from 'fs/promises';
 import path from 'path';
 import { randomUUID } from 'crypto';

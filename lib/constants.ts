@@ -1,3 +1,7 @@
+/* The fixed URIs of this service: its own URI, the bases of the resources it
+   creates, the task and job operations and statuses of the harvesting jobs,
+   and the PREFIXES with their SPARQL PREFIX lines, prepended to every query.
+   Configurable values are in env.ts. */
 // The service's own URI, written as dct:creator on the files and errors it
 // creates.
 export const SERVICE_URI =

@@ -1,3 +1,7 @@
+/* The tasks of the harvesting jobs this service runs: loading a task of one
+   of its operations, setting its status, linking an error (oslc:Error) to it,
+   adding results containers in the shape the next steps read, and listing
+   the tasks in a status, for startup. */
 import { randomUUID } from 'crypto';
 import { select, update } from './sparql';
 import { literal, ns, sparql, sparqlUri } from './rdf';

@@ -1,3 +1,7 @@
+/* RDF helpers on top of n3: terms and named nodes in the PREFIXES, terms
+   written for SPARQL and Turtle, the RDF/JS terms of SPARQL JSON results,
+   Turtle and N-Triples parsing and serialization, the deterministic UUIDs of
+   attachments, and the diff of two states of the same triples. */
 import { DataFactory, Parser, Store, Writer } from 'n3';
 import type { BlankNode, Literal, NamedNode, Quad, Term } from 'n3';
 import { termToString } from 'rdf-string-ttl';

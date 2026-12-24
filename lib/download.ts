@@ -1,3 +1,8 @@
+/* Downloads an attachment from the raadpleegomgeving of a local government:
+   only from public http(s) hosts (also after redirects), at most a maximum
+   size and within a timeout. The media type is checked by the first bytes of
+   the file: a PDF is a PDF whatever the server says, and a web page is
+   refused, as it is what a server returns instead of the document. */
 import fs from 'fs';
 import fsp from 'fs/promises';
 import path from 'path';

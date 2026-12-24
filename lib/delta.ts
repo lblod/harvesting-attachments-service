@@ -1,3 +1,6 @@
+/* Reads the messages delta-notifier sends to /delta: the tasks that were
+   scheduled, as the subjects of inserted adms:status triples with the
+   scheduled status. app.ts runs them. */
 import { STATUS } from './constants';
 
 // A triple of a delta-notifier message, in the plain format.
